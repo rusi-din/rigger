@@ -4,7 +4,7 @@ Rigger is a Blender extension for building and binding custom armatures from mov
 
 ## Demo Video
 
-[![Watch the Rigger demo](demo.mp4)](demo.mp4)
+[Watch the demo video](https://github.com/rusi-din/rigger/blob/a0c15aa10e5d6947dde95081dd72b2e984a8d86f/demo.mp4)
 
 The demo shows placing and extending guide chains, generating an armature, then switching to Pose mode to demonstrate the bound mesh following the rig.
 
