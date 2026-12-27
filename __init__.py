@@ -99,6 +99,26 @@ def _resolve_armature(context):
     return arm_obj if arm_obj and arm_obj.type == "ARMATURE" else None
 
 
+def _ik_targets_for_armature(arm_obj):
+    """Find the IK Empty objects currently owned or used by an armature."""
+    if not arm_obj:
+        return set()
+    armature_id = arm_obj.get("point_rig_id")
+    found = {
+        obj for obj in bpy.data.objects
+        if obj.get("point_rig_ik_target")
+        and armature_id
+        and obj.get("point_rig_armature_id") == armature_id
+    }
+    # Also find targets created by earlier Rigger versions, which did not store
+    # an owner ID but are still referenced by this armature's IK constraints.
+    for pose_bone in arm_obj.pose.bones:
+        for constraint in pose_bone.constraints:
+            if constraint.type == "IK" and constraint.target and constraint.target.get("point_rig_ik_target"):
+                found.add(constraint.target)
+    return found
+
+
 class RIGBUILDER_PG_Chain(PropertyGroup):
     chain_id: StringProperty(options={"HIDDEN"})
     name: StringProperty(name="Chain", default="Chain")
@@ -213,10 +233,17 @@ class RIGBUILDER_OT_generate(Operator):
         if any(not c.start_empty or not c.end_empty for c in chains):
             self.report({"ERROR"}, "Every chain needs valid Start and End guide Empties")
             return {"CANCELLED"}
+        previous_targets = _ik_targets_for_armature(scene.rig_builder_armature)
+        reusable_targets = {
+            (obj.get("point_rig_chain_id"), obj.get("point_rig_side", "")): obj
+            for obj in previous_targets
+            if obj.get("point_rig_chain_id")
+        }
         _safe_object_mode(context)
 
         arm_data = bpy.data.armatures.new("PointRig")
         arm_obj = bpy.data.objects.new(_unique_object_name("PointRig"), arm_data)
+        arm_obj["point_rig_id"] = uuid.uuid4().hex
         scene.collection.objects.link(arm_obj)
         bpy.ops.object.select_all(action="DESELECT")
         arm_obj.select_set(True)
@@ -271,21 +298,33 @@ class RIGBUILDER_OT_generate(Operator):
                 child_bone.use_connect = (child_bone.head - parent_bone.tail).length < 1e-5
 
         bpy.ops.object.mode_set(mode="OBJECT")
-        targets = []
+        reused_targets = set()
         for chain in chains:
             if not chain.add_ik:
                 continue
             for mirrored, side in ((False, ".L"), (True, ".R")) if chain.mirror_x else ((False, ""),):
                 start, end = _chain_points(chain, mirrored)
-                target = _make_guide(f"{chain.name}{side}_IKTarget", end, "PLAIN_AXES")
+                target = reusable_targets.get((chain.chain_id, side))
+                if target is None:
+                    target = _make_guide(f"{chain.name}{side}_IKTarget", end, "PLAIN_AXES")
+                else:
+                    target.location = end
                 target["point_rig_ik_target"] = True
-                targets.append(target)
+                target["point_rig_armature_id"] = arm_obj["point_rig_id"]
+                target["point_rig_chain_id"] = chain.chain_id
+                target["point_rig_side"] = side
+                reused_targets.add(target)
                 last_name = bone_names[(chain.chain_id, side)][-1]
                 pose_bone = arm_obj.pose.bones[last_name]
                 constraint = pose_bone.constraints.new("IK")
                 constraint.name = f"{chain.name}{side} IK"
                 constraint.target = target
                 constraint.chain_count = chain.segments
+
+        # Retire targets from removed/disabled IK chains. Targets reused above
+        # remain valid controls for the newly generated armature.
+        for target in previous_targets - reused_targets:
+            bpy.data.objects.remove(target, do_unlink=True)
 
         arm_obj.show_in_front = True
         arm_obj.data.display_type = "OCTAHEDRAL"
@@ -325,18 +364,18 @@ class RIGBUILDER_OT_clear(Operator):
 
     def execute(self, context):
         scene = context.scene
+        chain_count = len(scene.rig_builder_chains)
         guides = set()
         for chain in scene.rig_builder_chains:
             if chain.start_empty:
                 guides.add(chain.start_empty)
             if chain.end_empty:
                 guides.add(chain.end_empty)
-        guides.update(obj for obj in bpy.data.objects if obj.get("point_rig_ik_target"))
         for obj in guides:
             bpy.data.objects.remove(obj, do_unlink=True)
         scene.rig_builder_chains.clear()
         scene.rig_builder_index = 0
-        self.report({"INFO"}, f"Removed {len(guides)} guide Empty objects")
+        self.report({"INFO"}, f"Cleared {chain_count} guide chains and removed {len(guides)} guide Empties; IK targets kept")
         return {"FINISHED"}
 
 

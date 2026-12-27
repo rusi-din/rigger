@@ -26,6 +26,7 @@ To run from source instead, open `point_to_point_rig_builder/__init__.py` in Ble
 
 The same workflow can shape a segmented worm, a snail with branched eyestalks, a human with limbs, or an octopus with eight tentacle chains.
 
-## Codex
+## Credits & Codex
 
-This project was built with Codex assistance. 
+- Bug report: Thanks to [@eklavypatel](https://github.com/eklavypatel) for reporting the `Clear Guides` bug where IK target empties were deleted and broke Pose mode IK constraints.
+- Built with Codex assistance.
