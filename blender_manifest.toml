@@ -1,0 +1,10 @@
+schema_version = "1.0.0"
+id = "point_to_point_rig_builder"
+version = "1.0.0"
+name = "Rigger"
+tagline = "Build and bind custom armatures from point-to-point guide chains"
+maintainer = "Rigger contributors"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
